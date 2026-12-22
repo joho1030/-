@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>첨탑의 마법사 - 모바일 전투 프로토타입</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;touch-action:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#10131b;color:#eef2f8;font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif}
+#app{height:100dvh;display:flex;flex-direction:column;max-width:900px;margin:auto;padding:env(safe-area-inset-top) 10px env(safe-area-inset-bottom)}
+header{padding:8px 4px 6px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font-size:17px;margin:0;white-space:nowrap}
+#hint{font-size:11px;color:#9eabc0;text-align:right}
+#stage{position:relative;flex:1;min-height:220px;border:1px solid #344257;border-radius:12px;overflow:hidden;background:#202a32;box-shadow:0 8px 28px #0008}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
+.hud{position:absolute;top:10px;width:42%;pointer-events:none}
+.hud.left{left:10px}.hud.right{right:10px;text-align:right}
+.name{font-size:11px;font-weight:800;text-shadow:1px 2px #000}
+.bar{height:10px;background:#303846;border:1px solid #10151e;border-radius:8px;overflow:hidden;margin-top:3px}
+.fill{height:100%;background:#e45c62;width:100%;transition:width .12s}
+.right .fill{margin-left:auto;background:#d45b55}
+.hud small{font-size:10px;color:#d5deea;text-shadow:1px 1px #000}
+#toast{position:absolute;left:50%;top:25%;transform:translate(-50%,-50%);font-weight:900;font-size:20px;color:#ffe18b;text-shadow:2px 2px #271b11;pointer-events:none;white-space:nowrap}
+#controls{height:172px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:8px 8px 4px;gap:10px}
+#stickArea{width:142px;height:142px;position:relative;flex:none}
+#stickBase{position:absolute;width:116px;height:116px;left:13px;top:13px;border-radius:50%;background:#ffffff12;border:2px solid #ffffff38;box-shadow:inset 0 0 18px #0005}
+#stick{position:absolute;width:52px;height:52px;left:45px;top:45px;border-radius:50%;background:#b8c8dfaa;border:2px solid #e6eefb;box-shadow:0 3px 8px #0008}
+.actions{display:flex;align-items:center;gap:9px}
+.ctrl{border:2px solid #ffffff55;border-radius:50%;width:66px;height:66px;color:#fff;font-weight:900;font-size:13px;background:#33445dcc;box-shadow:0 4px 10px #0008;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none}
+.ctrl:active,.ctrl.active{filter:brightness(1.35);transform:scale(.96)}
+#attack{background:#a34a45dd;width:72px;height:72px}
+#guard{background:#47769ddd}
+#dash{background:#98703ddd}
+#footer{font-size:10px;color:#9eabc0;text-align:center;padding:0 0 5px}
+#modal{position:absolute;inset:0;background:#090d16d9;display:flex;align-items:center;justify-content:center;padding:18px;z-index:5}
+#modal .box{max-width:430px;background:#1c2636;border:1px solid #53647b;border-radius:13px;padding:20px;text-align:center}
+#modal h2{margin:0 0 8px}
+#modal p{color:#c2ccda;font-size:13px;line-height:1.55}
+#start{border:0;border-radius:8px;background:#d7a84c;color:#21190d;font-weight:900;padding:11px 22px;font-size:15px}
+@media(max-width:390px){#controls{height:150px}#stickArea{transform:scale(.88);transform-origin:left center;margin-right:-14px}.ctrl{width:58px;height:58px;font-size:12px}#attack{width:64px;height:64px}.actions{gap:6px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header><h1>⚔ 첨탑의 마법사</h1><div id="hint">모바일 전투 프로토타입 · 터치 조작</div></header>
+<div id="stage">
+<canvas id="game" width="480" height="640"></canvas>
+<div class="hud left"><div class="name">PLAYER</div><div class="bar"><div class="fill" id="php"></div></div><small id="ptxt">100 / 100</small></div>
+<div class="hud right"><div class="name">해골 전사</div><div class="bar"><div class="fill" id="ehp"></div></div><small id="etxt">80 / 80</small></div>
+<div id="toast"></div>
+<div id="modal"><div class="box"><h2>첨탑의 마법사</h2><p>해골 전사를 쓰러뜨려 전투를 시험해 보세요.<br><b>왼쪽 조이스틱</b>으로 이동하고, 오른쪽 버튼으로 공격·방어·대쉬합니다.<br>방패 버튼을 누르고 있다가 적의 공격 직전에 놓으면 패링!</p><button id="start">전투 시작</button></div></div>
+</div>
+<div id="controls">
+  <div id="stickArea"><div id="stickBase"></div><div id="stick"></div></div>
+  <div class="actions">
+    <div class="ctrl" id="dash">대쉬</div>
+    <div class="ctrl" id="guard">막기</div>
+    <div class="ctrl" id="attack">공격</div>
+  </div>
+</div>
+<div id="footer">패링 창 약 0.18초 · 대쉬 3회 충전 · 방패 최대 유지 2초</div>
+</div>
+<script>
+(() => {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const W=480,H=640;
+let running=false,last=0,toastTimer=0,shake=0;
+const player={x:150,y:350,r:12,hp:100,max:100,faceX:1,faceY:0,attackCd:0,attackT:0,guard:false,guardT:0,guardLock:0,parryFlash:0,dashCharges:3,dashRegen:0,dashT:0,dashVX:0,dashVY:0,invuln:0,skill:0};
+const enemy={x:330,y:300,r:15,hp:80,max:80,state:'approach',timer:0,wind:0,attackT:0,stun:0,hitFlash:0,faceX:-1,faceY:0};
+let stick={x:0,y:0,active:false,pid:null},aim={x:1,y:0};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function say(s){$('toast').textContent=s;toastTimer=0.85}
+function reset(){Object.assign(player,{x:150,y:350,hp:100,faceX:1,faceY:0,attackCd:0,attackT:0,guard:false,guardT:0,guardLock:0,parryFlash:0,dashCharges:3,dashRegen:0,dashT:0,invuln:0,skill:0});Object.assign(enemy,{x:330,y:300,hp:80,state:'approach',timer:.5,wind:0,attackT:0,stun:0,hitFlash:0});running=true;$('modal').style.display='none';say('전투 시작!')}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function hitEnemy(dmg){if(enemy.hp<=0)return;enemy.hp=Math.max(0,enemy.hp-dmg);enemy.hitFlash=.14;player.skill=Math.min(100,player.skill+8);if(enemy.hp<=0){say('승리!');running=false;setTimeout(()=>{$('modal').style.display='flex';$('modal h2').textContent='승리!';$('modal p').innerHTML='해골 전사를 쓰러뜨렸습니다.<br>다시 전투를 시작해 조작을 연습해 보세요.';$('start').textContent='다시 시작'},650)}}
+function attack(){if(!running||player.attackCd>0||player.guard||player.dashT>0)return;player.attackCd=.38;player.attackT=.16;let dx=enemy.x-player.x,dy=enemy.y-player.y,d=Math.hypot(dx,dy)||1;let dot=(dx/d)*player.faceX+(dy/d)*player.faceY;if(d<58&&dot>.35&&enemy.hp>0){hitEnemy(13);say('명중!')}else say('빗나감')}
+function startGuard(){if(!running||player.guardLock>0||player.dashT>0)return;player.guard=true;player.guardT=0}
+function endGuard(){if(!player.guard)return;player.guard=false;if(player.parryFlash>0){enemy.stun=2;enemy.state='stunned';enemy.timer=2;enemy.wind=0;player.skill=Math.min(100,player.skill+20);say('패링 성공!');}else if(player.guardT>0.05){player.guardLock=Math.max(player.guardLock,.35)}}
+function doDash(){if(!running||player.dashCharges<=0||player.dashT>0)return;player.dashCharges--;player.dashT=.22;player.invuln=.22;let x=stick.x,y=stick.y;if(Math.hypot(x,y)<.2){x=player.faceX;y=player.faceY}let n=Math.hypot(x,y)||1;player.dashVX=x/n;player.dashVY=y/n;player.guard=false;player.parryFlash=0}
+function update(dt){
+if(!running)return;
+for(let k of ['attackCd','attackT','guardLock','parryFlash','invuln','dashT'])player[k]=Math.max(0,player[k]-dt);
+if(player.dashCharges<3){player.dashRegen+=dt;if(player.dashRegen>=2.8){player.dashCharges++;player.dashRegen=0}}else player.dashRegen=0;
+if(player.guard){player.guardT+=dt;if(player.guardT>=2){player.guard=false;player.guardLock=.6;say('방패 해제')}}
+let speed=player.guard?72:130;
+if(player.dashT>0){player.x+=player.dashVX*340*dt;player.y+=player.dashVY*340*dt}
+else {let m=Math.hypot(stick.x,stick.y);if(m>.08){let nx=stick.x/Math.max(1,m),ny=stick.y/Math.max(1,m);player.x+=nx*speed*dt;player.y+=ny*speed*dt;player.faceX=nx;player.faceY=ny}}
+player.x=clamp(player.x,25,W-25);player.y=clamp(player.y,75,H-25);
+if(enemy.hp>0){
+let dx=player.x-enemy.x,dy=player.y-enemy.y,d=Math.hypot(dx,dy)||1;enemy.faceX=dx/d;enemy.faceY=dy/d;
+if(enemy.stun>0){enemy.stun-=dt;if(enemy.stun<=0){enemy.state='approach';enemy.timer=.4}}
+else if(enemy.state==='approach'){if(d>38){enemy.x+=enemy.faceX*58*dt;enemy.y+=enemy.faceY*58*dt}else{enemy.state='windup';enemy.timer=.62;say('적 공격 예고!')}}
+else if(enemy.state==='windup'){enemy.timer-=dt;if(enemy.timer<=0){enemy.state='strike';enemy.timer=.18;let close=d<55;let facing=(enemy.faceX*(player.x-enemy.x)+enemy.faceY*(player.y-enemy.y))/Math.max(1,d);if(close&&facing>.3){
+ if(player.guard){if(player.guardT<1.82){player.hp=Math.max(0,player.hp-1);player.guardLock=.85;player.guard=false;player.parryFlash=0;say('방어 성공! -1 HP')}else player.hp=Math.max(0,player.hp-12)}
+ else if(player.dashT>0||player.invuln>0){player.skill=Math.min(100,player.skill+15);say('저스트 회피!')}
+ else player.hp=Math.max(0,player.hp-12);
+ }else say('공격 회피!');}}
+else if(enemy.state==='strike'){enemy.timer-=dt;if(enemy.timer<=0){enemy.state='recover';enemy.timer=.65}}
+else if(enemy.state==='recover'){enemy.timer-=dt;if(enemy.timer<=0){enemy.state='approach';enemy.timer=0}}
+}
+if(player.hp<=0){running=false;say('패배');setTimeout(()=>{$('modal').style.display='flex';$('modal h2').textContent='패배';$('modal p').innerHTML='체력이 모두 소진됐습니다.<br>방패와 대쉬 타이밍을 바꿔 다시 도전해 보세요.';$('start').textContent='다시 도전'},500)}
+if(toastTimer>0){toastTimer-=dt;if(toastTimer<=0)$('toast').textContent=''}
+$('php').style.width=(player.hp/player.max*100)+'%';$('ptxt').textContent=`${player.hp} / ${player.max}`;
+$('ehp').style.width=(enemy.hp/enemy.max*100)+'%';$('etxt').textContent=`${enemy.hp} / ${enemy.max}`;
+$('dash').textContent='대쉬 '+player.dashCharges;
+$('guard').classList.toggle('active',player.guard);
+}
+function draw(){
+ctx.clearRect(0,0,W,H);
+// tiled stone floor
+ctx.fillStyle='#26333a';ctx.fillRect(0,0,W,H);
+for(let y=0;y<H;y+=40)for(let x=0;x<W;x+=48){ctx.fillStyle=((x/48+y/40)%2)?'#29383d':'#2b3a3f';ctx.fillRect(x+1,y+1,46,38);ctx.strokeStyle='#34464a';ctx.strokeRect(x+1,y+1,46,38)}
+ctx.fillStyle='#17232a';ctx.fillRect(0,0,W,58);ctx.fillRect(0,H-18,W,18);
+// decorative torches
+for(let x of [35,445]){ctx.fillStyle='#604b36';ctx.fillRect(x-4,86,8,22);ctx.fillStyle='#ffbd62';ctx.fillRect(x-3,78,6,9);ctx.fillStyle='#ffdc8b';ctx.fillRect(x-1,75,2,5)}
+// enemy telegraph
+if(enemy.hp>0&&enemy.state==='windup'){ctx.strokeStyle='#f3a34b';ctx.lineWidth=3;ctx.beginPath();ctx.arc(enemy.x,enemy.y,34,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#ffcb70';ctx.fillRect(enemy.x-3,enemy.y-30,6,7)}
+// enemy shadow and sprite
+if(enemy.hp>0){ctx.fillStyle='#111820';ctx.beginPath();ctx.ellipse(enemy.x,enemy.y+12,17,7,0,0,Math.PI*2);ctx.fill();
+ctx.fillStyle=enemy.hitFlash>0?'#fff':'#c6cbd0';ctx.fillRect(enemy.x-9,enemy.y-13,18,23);ctx.fillStyle='#747e89';ctx.fillRect(enemy.x-7,enemy.y-21,14,12);ctx.fillStyle='#242a32';ctx.fillRect(enemy.x-5,enemy.y-17,3,3);ctx.fillRect(enemy.x+3,enemy.y-17,3,3);ctx.fillStyle='#9ca6b1';ctx.fillRect(enemy.x-13,enemy.y-3,5,12);ctx.fillRect(enemy.x+8,enemy.y-3,5,12);
+if(enemy.state==='stunned'){ctx.fillStyle='#ffe58b';ctx.font='bold 17px sans-serif';ctx.fillText('✦',enemy.x-5,enemy.y-31)}}
+// player shadow
+ctx.fillStyle='#111820';ctx.beginPath();ctx.ellipse(player.x,player.y+12,16,7,0,0,Math.PI*2);ctx.fill();
+// player simple pixel sprite
+ctx.fillStyle=player.invuln>0?'#b6e9ff':'#6ba4cf';ctx.fillRect(player.x-9,player.y-13,18,24);
+ctx.fillStyle='#d9b58a';ctx.fillRect(player.x-7,player.y-23,14,12);
+ctx.fillStyle='#293746';ctx.fillRect(player.x-7,player.y-20,14,5);
+// weapon toward facing
+let fx=player.faceX,fy=player.faceY,px=-fy,py=fx;
+ctx.strokeStyle='#dce5ef';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(player.x+fx*7,player.y+fy*4);ctx.lineTo(player.x+fx*28,player.y+fy*24);ctx.stroke();
+ctx.strokeStyle='#9b7545';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(player.x+fx*5,player.y+fy*4);ctx.lineTo(player.x+fx*12,player.y+fy*10);ctx.stroke();
+// shield
+if(player.guard||player.parryFlash>0){ctx.fillStyle=player.parryFlash>0?'#ffe28b':'#7bb5d7';ctx.fillRect(player.x-fy*12-5,player.y+fx*12-7,11,15);ctx.strokeStyle='#e5f2ff';ctx.lineWidth=2;ctx.strokeRect(player.x-fy*12-5,player.y+fx*12-7,11,15)}
+if(player.attackT>0){ctx.strokeStyle='#fff0a6';ctx.lineWidth=4;ctx.beginPath();ctx.arc(player.x,player.y,34,-.9,.9);ctx.stroke()}
+// dash streak
+if(player.dashT>0){ctx.strokeStyle='#8ce6f1aa';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(player.x-player.dashVX*28,player.y-player.dashVY*28);ctx.lineTo(player.x-player.dashVX*5,player.y-player.dashVY*5);ctx.stroke()}
+}
+function loop(t){let dt=Math.min(.033,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop)}
+// joystick pointer
+const area=$('stickArea'),knob=$('stick');
+function setStick(e){let r=area.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;let dx=e.clientX-cx,dy=e.clientY-cy,max=42,n=Math.hypot(dx,dy);if(n>max){dx=dx/n*max;dy=dy/n*max}stick.x=dx/max;stick.y=dy/max;knob.style.transform=`translate(${dx}px,${dy}px)`;if(Math.hypot(stick.x,stick.y)>.15){let m=Math.hypot(stick.x,stick.y);player.faceX=stick.x/m;player.faceY=stick.y/m}}
+area.addEventListener('pointerdown',e=>{e.preventDefault();stick.active=true;stick.pid=e.pointerId;area.setPointerCapture(e.pointerId);setStick(e)});
+area.addEventListener('pointermove',e=>{if(stick.active&&e.pointerId===stick.pid)setStick(e)});
+function releaseStick(e){if(e.pointerId===stick.pid){stick.active=false;stick.x=stick.y=0;knob.style.transform='translate(0,0)'}}
+area.addEventListener('pointerup',releaseStick);area.addEventListener('pointercancel',releaseStick);
+$('attack').addEventListener('pointerdown',e=>{e.preventDefault();attack()});
+$('dash').addEventListener('pointerdown',e=>{e.preventDefault();doDash()});
+$('guard').addEventListener('pointerdown',e=>{e.preventDefault();startGuard()});
+$('guard').addEventListener('pointerup',e=>{e.preventDefault();endGuard()});
+$('guard').addEventListener('pointercancel',endGuard);
+$('start').addEventListener('click',()=>{ $('modal h2').textContent='첨탑의 마법사';$('start').textContent='전투 시작';reset()});
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
